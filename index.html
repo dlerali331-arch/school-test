@@ -12,6 +12,10 @@
 <meta name="apple-mobile-web-app-title" content="تاقیکردنەوە">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png" type="image/png">
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&family=Aref+Ruqaa:wght@400;700&display=swap" onload="this.onload=null;this.rel='stylesheet'">
@@ -1265,7 +1269,7 @@ let fbCollection = null, fbQuery = null, fbWhere = null, fbGetDocs = null;
 async function initFirebase(){
   try{
     const _imp=(u,ms)=>Promise.race([import(u),new Promise((_,j)=>setTimeout(()=>j(new Error('timeout '+u)),ms))]);
-    const _impR=async u=>{ try{ return await _imp(u,10000); }catch(e){ return await _imp(u+'?r='+Date.now(),12000); } };
+    const _impR=async u=>{ try{ return await _imp(u,18000); }catch(e){ return await _imp(u,22000); } };
     const B="https://www.gstatic.com/firebasejs/10.13.2/";
     const [appMod,fsMod,authMod]=await Promise.all([_impR(B+"firebase-app.js"),_impR(B+"firebase-firestore.js"),_impR(B+"firebase-auth.js")]);
     const app = appMod.initializeApp(FIREBASE_CONFIG);
@@ -1384,7 +1388,7 @@ function updateNetBanner(){
   b.textContent = currentRole==='teacher'
     ? '⚠ ئینتەرنێت نییە — دەتوانیت غیاب تۆمار بکەیت، کاتێک ئینتەرنێت هات خۆکارانە دەنێردرێت'
     : '⚠ پەیوەندی ئینتەرنێت نییە — ئەپەکە تەنها بە ئینتەرنێت کار دەکات';
-  if(window.__readOnly){ b.textContent = '⚠ ئینتەرنێت نییە — تەنها بینین (کۆپیی دوایین جار). هیچ گۆڕانکارییەک پاشەکەوت ناکرێت'; b.style.display = 'block'; return; }
+  if(window.__readOnly){ b.textContent = '⚠ ئینتەرنێت نییە — تەنها بینین (کۆپیی دوایین جار). هیچ گۆڕانکارییەک پاشەکەوت ناکرێت — ئەپەکە خۆکارانە هەوڵ دەداتەوە'; b.style.display = 'block'; return; }
   b.style.display = navigator.onLine ? 'none' : 'block';
 }
 window.addEventListener('online', ()=>{
@@ -1401,6 +1405,29 @@ window.addEventListener('online', ()=>{
   if(currentRole==='teacher') setTimeout(flushAttQueue, 1500);
 });
 window.addEventListener('offline', updateNetBanner);
+/* ئەگەر ئەپەکە بە کۆپیی کۆن کرایەوە (ئینتەرنێت هەبوو بەڵام سێرڤەر درەنگ وەڵامی دایەوە، بۆ نموونە دوای ماوەیەکی زۆر)،
+   خۆکارانە هەوڵ دەداتەوە و کە سێرڤەر وەڵامی دایەوە لاپەڕەکە بە خۆی نوێ دەکاتەوە، بەبێ ئەوەی بەکارهێنەر چەند جار دووبارە بیکاتەوە. */
+let __retryTimer=null, __retryBusy=false;
+function stuckStartAutoRetry(){
+  if(__retryTimer || !(window.__offlineBoot || window.__staleBoot)) return;
+  const probe = async ()=>{
+    if(__retryBusy || document.visibilityState==='hidden' || !navigator.onLine || !fbDb || !fbDoc || !fbGetDoc) return;
+    __retryBusy = true;
+    try{
+      const ref = currentRole==='admin' ? fbDoc(fbDb,'school','main') : fbDoc(fbDb,'teacherViews',currentTeacherId);
+      await withTimeout(fbGetDoc(ref), 9000);
+      const busy = currentScreen==='attendance' && attForm.classId && attForm.periodIndex!=null && !attForm.record && Object.keys(attForm.marks||{}).length;
+      if(busy){ __retryBusy=false; return; }
+      let n=0; try{ n=Number(sessionStorage.getItem('__autoretry')||0); }catch(e){}
+      if(n>=8){ __retryBusy=false; return; }
+      try{ sessionStorage.setItem('__autoretry', String(n+1)); }catch(e){}
+      location.reload();
+    }catch(e){ __retryBusy=false; }
+  };
+  __retryTimer = setInterval(probe, 6000);
+  document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') probe(); });
+  setTimeout(probe, 1500);
+}
 function showOfflineScreen(){
   safe(()=>{ document.getElementById('loading-overlay').classList.add('hidden'); });
   safe(()=>{ document.getElementById('offline-overlay').style.display = 'flex'; });
@@ -1886,7 +1913,7 @@ async function loadAll(){
     }catch(e){ console.log('load teacher view failed', e); }
     try{
       const raw = localStorage.getItem(lsKey);
-      if(raw){ const d = JSON.parse(raw); applyLoadedConfig(d.config); applyLoadedSchedules(d.schedules); return true; }
+      if(raw){ const d = JSON.parse(raw); applyLoadedConfig(d.config); applyLoadedSchedules(d.schedules); window.__staleBoot = true; return true; }
     }catch(e){}
     return false;
   }
@@ -2125,6 +2152,7 @@ async function startApp(){
   if(currentRole==='teacher'){ updatePendingBar(); setTimeout(flushAttQueue, 2000); safe(ntfStart); }
   if(currentRole==='assistant'){ safe(asstSetup); safe(ntfStart); }
   updateNetBanner();
+  if(window.__offlineBoot || window.__staleBoot) safe(stuckStartAutoRetry); else { try{ sessionStorage.removeItem('__autoretry'); }catch(e){} }
 }
 
 // Set to true only after the admin Firebase account exists and the new security rules are published.
@@ -2136,7 +2164,7 @@ function showLoginScreen(msg){
   safe(()=>{ document.getElementById('login-error').textContent = msg || ''; });
 }
 async function init(){
-  try{ await Promise.race([initFirebase(), new Promise(r=>setTimeout(r,24000))]); }catch(e){ console.log('initFirebase crashed', e); }
+  try{ await Promise.race([initFirebase(), new Promise(r=>setTimeout(r,45000))]); }catch(e){ console.log('initFirebase crashed', e); }
   if(REQUIRE_LOGIN){
     if(fbAuth && fbOnAuthChanged){
       fbOnAuthChanged(fbAuth, (user)=>{
@@ -2173,7 +2201,7 @@ async function init(){
 init();
 function _bootShown(){ const lg=document.getElementById('login-overlay'), ar=document.getElementById('app-root'); return appReady||(lg&&lg.style.display==='flex')||(ar&&ar.style.display!=='none'); }
 setTimeout(()=>{ safe(()=>{ const lo=document.getElementById('loading-overlay'); if(_bootShown()){ lo.classList.add('hidden'); } else { const t=lo.querySelector('.loading-text'); if(t) t.innerHTML='هێشتا بار نەبووە، ئینتەرنێتەکە خاوە...<br><button class="btn btn-primary" style="margin-top:10px;" onclick="location.reload()">🔄 دووبارە بکەرەوە</button>'; } }); }, 8000);
-setTimeout(()=>{ try{ if(!_bootShown() && !sessionStorage.getItem('__fbretry')){ sessionStorage.setItem('__fbretry','1'); location.reload(); } }catch(e){} }, 28000);
+setTimeout(()=>{ try{ if(!_bootShown() && !sessionStorage.getItem('__fbretry')){ sessionStorage.setItem('__fbretry','1'); location.reload(); } }catch(e){} }, 50000);
 setTimeout(()=>{ try{ if(_bootShown()) sessionStorage.removeItem('__fbretry'); }catch(e){} }, 12000);
 
 if('serviceWorker' in navigator){
@@ -22876,6 +22904,13 @@ function renderCheatRec(el){
 const pkg={ sel:null, pages:null, busy:false, zoom:0.5 };
 const PKG_PARTS=[['committees','👥 لیژنەی تاقیکردنەوە و وردبینی'],['sect','🧮 ناوی خوێندکاران و کەرتەکانیان']];
 const PKG_TOC=['لیژنەی تاقیکردنەوە و وردبینی','خشتەی تاقیکردنەوە','دابەشکردنی چاودێرەکان','دابەشکردنی خوێندکاران بەسەر کەرتەکان','نەخشەی کەرتەکان','پێدان و وەرگرتنەوەی سۆما','وەرەقەی سۆما','لیستی نەهاتووی کەرتەکان','پێدان و وەرگرتنەوەی دەفتەری تاقیکردنەوە بە مامۆستای وانە','دەموچاوی دەفتەر'];
+function pkgToc(){ const ex=(config.exams=config.exams||{}); return Array.isArray(ex.pkgToc)? ex.pkgToc : PKG_TOC; }
+function pkgTocSet(a){ (config.exams=config.exams||{}).pkgToc=a; scheduleSave(); }
+function pkgTocEdit(i,v){ const a=pkgToc().slice(); a[i]=v; pkgTocSet(a); const b=document.getElementById('pkg-pv'); if(b&&pkg.pages) b.innerHTML=pkgDoc(false).body; }
+function pkgTocAdd(){ const a=pkgToc().slice(); a.push(''); pkgTocSet(a); renderExamReports(); setTimeout(()=>{ const x=document.querySelectorAll('.pkg-toc-in'); if(x.length) x[x.length-1].focus(); },50); }
+function pkgTocDel(i){ const a=pkgToc().slice(); a.splice(i,1); pkgTocSet(a); renderExamReports(); }
+function pkgTocMove(i,d){ const a=pkgToc().slice(), j=i+d; if(j<0||j>=a.length) return; [a[i],a[j]]=[a[j],a[i]]; pkgTocSet(a); renderExamReports(); }
+function pkgTocReset(){ pkgTocSet(PKG_TOC.slice()); renderExamReports(); }
 function pkgSel(){ if(!pkg.sel){ pkg.sel={}; PKG_PARTS.forEach(p=>pkg.sel[p[0]]=true); } return pkg.sel; }
 function pkgTog(id,on){ pkgSel()[id]=!!on; pkg.pages=null; renderExamReports(); }
 async function pkgCap(fn, take){
@@ -22954,7 +22989,7 @@ function pkgFit(html,pg){
 }
 function pkgFull(){ const names=Object.fromEntries(PKG_PARTS), list=(pkg.pages||[]);
   const co='portrait';
-  const cover=pkgCoverHtml(PKG_TOC,co);
+  const cover=pkgCoverHtml(pkgToc().filter(x=>String(x).trim()),co);
   const sections=[{html:cover,pg:'size:A4 portrait;margin:5mm;',tag:'',zoom:1}];
   list.forEach(p=>{ const nm='نموونە — '+names[p.id].replace(/^[^ ]+ /,''), pg='size:A4 portrait;margin:'+p.margin+'mm;';
     if(p.slices>1){ for(let k=0;k<p.slices;k++) sections.push({html:`<div style="position:relative;width:${p.avail}px;height:${Math.ceil(p.h)}px;overflow:hidden;"><div style="position:absolute;top:0;right:${-k*p.avail}px;width:${Math.ceil(p.need)}px;direction:rtl;">${p.html}</div></div>`,pg,tag:nm+' — بەشی '+(k+1)+' لە '+p.slices,zoom:1}); }
@@ -22981,6 +23016,9 @@ function renderPackage(el){
   el.innerHTML=`<div class="card no-print" style="padding:14px;margin-bottom:12px;"><div class="row" style="gap:8px;margin-bottom:10px;"><button type="button" class="btn btn-ghost btn-sm" onclick="somaOpen('menu')">↩ ڕاپۆرتەکان</button><h3 style="font-size:18px;margin:0;">📦 پاکێجی تاقیکردنەوە</h3></div>
    <p class="section-hint">بەرگێکی جوان، لیژنەی تاقیکردنەوە و وردبینی، و ناوی خوێندکاران و کەرتەکانیان. لە ناوەڕۆکی بەرگەکەدا هەموو بەشەکان دەنووسرێن، بەڵام ڕاپۆرتەکانی تر خۆت لە بەشی خۆیان چاپیان دەکەیت و دەیانخەیتە دوای ئەمانەوە. ئەو بەشانەی دەتەوێت هەڵبژێرە:</p>
    <div style="display:flex;flex-wrap:wrap;gap:8px 18px;margin:8px 0 12px;">${PKG_PARTS.map(p=>`<label style="display:flex;gap:6px;align-items:center;cursor:pointer;font-weight:700;"><input type="checkbox" ${sel[p[0]]?'checked':''} onchange="pkgTog('${p[0]}',this.checked)"> ${p[1]}</label>`).join('')}</div>
+   <div style="margin:6px 0 14px;"><label class="field-label">📋 ناوەڕۆکی بەرگ — دەتوانیت بنووسیت، زیاد بکەیت، بسڕیتەوە یان ڕیزی بگۆڕیت</label>
+   ${pkgToc().map((t,i)=>`<div style="display:flex;gap:6px;align-items:center;margin:4px 0;"><span style="min-width:22px;text-align:center;font-weight:800;">${toKurdishDigits(i+1)}</span><input class="pkg-toc-in" type="text" value="${escapeHtml(t)}" oninput="pkgTocEdit(${i},this.value)" style="flex:1;padding:6px 8px;"><button type="button" class="btn btn-ghost btn-sm" onclick="pkgTocMove(${i},-1)" title="سەرەوە">⬆️</button><button type="button" class="btn btn-ghost btn-sm" onclick="pkgTocMove(${i},1)" title="خوارەوە">⬇️</button><button type="button" class="btn btn-ghost btn-sm" onclick="pkgTocDel(${i})" title="سڕینەوە">🗑️</button></div>`).join('')}
+   <div class="btnrow" style="margin-top:6px;"><button type="button" class="btn btn-ghost btn-sm" onclick="pkgTocAdd()">➕ زیادکردنی ناوەڕۆک</button><button type="button" class="btn btn-ghost btn-sm" onclick="pkgTocReset()">↩️ گەڕانەوە بۆ ناوەڕۆکی بنەڕەتی</button></div></div>
    <div class="btnrow" style="align-items:center;flex-wrap:wrap;"><button type="button" class="btn btn-primary" onclick="pkgBuild()" ${pkg.busy?'disabled':''}>${pkg.busy?'⏳ ئامادە دەکرێت...':'🔄 ئامادەکردنی پاکێج'}</button>${pkg.pages?`<button type="button" class="btn btn-primary" onclick="pkgPrint()">🖨️ چاپکردن (${toKurdishDigits(pkg.pages.length+1)} لاپەڕە)</button><button type="button" class="btn btn-ghost btn-sm" onclick="pkgZoom(-0.1)">➖</button><b id="pkg-z">${Math.round(pkg.zoom*100)}%</b><button type="button" class="btn btn-ghost btn-sm" onclick="pkgZoom(0.1)">➕</button>`:''}</div>
    ${pkg.missing&&pkg.missing.length?`<div class="notice warn" style="margin-top:10px;">ئەم بەشانە داتایان نەبوو و نەخرانە پاکێجەکە: ${pkg.missing.map(m=>names[m]).join('، ')}</div>`:''}</div>
    ${pkg.pages?`<div class="no-print" style="overflow:auto;background:#cfd6da;padding:12px;border-radius:8px;"><div id="pkg-pv" style="zoom:${pkg.zoom};width:max-content;margin:0 auto;">${pkgDoc(false).body}</div></div>`:'<p class="empty no-print">دوگمەی «ئامادەکردنی پاکێج» بدە.</p>'}`;
