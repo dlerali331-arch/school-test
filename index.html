@@ -985,6 +985,7 @@
     <section id="tab-myletters"><h2 class="section-title">هاتوو و ڕۆشتووی نووسراوەکان</h2><div id="myletters-body"></div></section>
     <section id="tab-mytimetable"><h2 class="section-title">خشتەی وانەکانم</h2><div id="mytimetable-body"></div></section>
     <section id="tab-dlgsoma"><h2 class="section-title">سۆما بە کەرت (بە وەکالەت)</h2><div class="btnrow" style="margin:0 0 10px;"><button type="button" class="btn btn-ghost" id="tv-refresh-dlgsoma" onclick="teacherRefreshView('dlgsoma')">🔄 نوێکردنەوەی داتا</button></div><div id="dlgsoma-body"></div></section>
+    <section id="tab-dlgrep"><h2 class="section-title">ڕاپۆرتی نەهاتوو، گزی کردوو و مۆڵەت</h2><div class="btnrow" style="margin:0 0 10px;"><button type="button" class="btn btn-ghost" id="tv-refresh-dlgrep" onclick="teacherRefreshView('dlgrep')">🔄 نوێکردنەوەی داتا</button></div><div id="dlgrep-body"></div></section>
     <section id="tab-dlgabs"><h2 class="section-title">غیاب بە کەرت (بە وەکالەت)</h2><div class="btnrow" style="margin:0 0 10px;"><button type="button" class="btn btn-ghost" id="tv-refresh-dlg" onclick="teacherRefreshView('dlg')">🔄 نوێکردنەوەی داتا</button></div><div id="dlgabs-body"></div></section>
     <section id="tab-myexamform"><h2 class="section-title">تۆماری نەهاتوو لە تاقیکردنەوە</h2><div class="btnrow" style="margin:0 0 10px;"><button type="button" class="btn btn-ghost" id="tv-refresh-abs" onclick="teacherRefreshView('abs')">🔄 نوێکردنەوەی داتا</button></div><div id="myexamform-body"></div></section>
     <section id="tab-mynotebook"><h2 class="section-title">دەفتەری تاقیکردنەوە</h2><div id="mynotebook-body"></div></section>
@@ -1537,14 +1538,8 @@ function buildTeacherView(t){
       const m = (ex.supervisorAssignments||{})[d.id]||{};
       Object.keys(m).map(Number).sort((a,b)=>a-b).forEach(sec=>{
         const v=m[sec]; if(!(Array.isArray(v)?v.includes(tid):v===tid)) return;
-        const rows=[];
-        (config.classes||[]).slice().sort((a,b)=>String(classGrade(a)).localeCompare(String(classGrade(b)),'ckb')||String(classSection(a)).localeCompare(String(classSection(b)),'ckb')).forEach(c=>{
-          const ids=((sched[d.id]||{})[classGrade(c)])||[];
-          if(!ids.length) return;
-          (config.students||[]).filter(x=>x.classId===c.id && x.sector===sec).slice().sort((a,b)=>String(a.name).localeCompare(String(b.name),'ckb')).forEach(x=>{
-            ids.forEach(sid=>{ const sb=(config.subjects||[]).find(y=>y.id===sid); const tm=r2on?((r2[x.id]||{})[sid]||''):''; if(sb && (!r2on||tm)) rows.push({ key:x.id+'__'+d.id+'__'+sid, name:x.name, grade:classGrade(c), section:classSection(c)||'', subj:sb.name, term:tm }); });
-          });
-        });
+        /* هەمان لیستی «تۆماری نەهاتوو»ی بەڕێوەبەر: دەرەکییەکانیش تێدایە، و دەرکراوان/خولی دووەم هەمان ڕێسا */
+        const rows=examAbsAll(d.id).filter(r=>r.st.sector===sec).map(r=>({ key:r.key, name:r.st.name, grade:classGrade(r.c), section:classSection(r.c)||'', subj:r.subj, term:r.term||'' }));
         myExamForm.push({ dayId:d.id, date:d.date, sector:sec, sectorName:EXAM_SECTOR_NAMES[sec], meName:((config.teachers||[]).find(x=>x.id===tid)||{}).name||'', partner:examPartnerOf(d.id,sec,tid), mgAbs:(examPrimaryOf(d.id,sec,'abs')===tid), mgSoma:(examPrimaryOf(d.id,sec,'soma')===tid?((examMergeOf(d.id,sec)||{}).soma||''):''), secAbs:examIsSecond(d.id,sec,tid,'abs'), secSoma:examIsSecond(d.id,sec,tid,'soma'), primaryName:((config.teachers||[]).find(x=>x.id===examPrimaryOf(d.id,sec))||{}).name||'', others:(Array.isArray(v)?v:[v]).filter(t=>t&&t!==tid).map(t=>({ tid:t, name:((config.teachers||[]).find(x=>x.id===t)||{}).name||'' })), examName: ex.name!=null?ex.name:'', stuCount:new Set(rows.map(r=>r.key.split('__')[0])).size, somaCount:rows.reduce((n,r)=>n+(r.term==="12"?2:1),0), somaDetail:(()=>{ const det={}; rows.forEach(r=>{ const k=r.grade+'|'+r.section; const o=det[k]=det[k]||{grade:r.grade,section:r.section,sids:new Set(),soma:0}; o.sids.add(r.key.split('__')[0]); o.soma += (r.term==="12"?2:1); }); return Object.keys(det).map(k=>({grade:det[k].grade,section:det[k].section,stu:det[k].sids.size,soma:det[k].soma})); })(), rows });
         if(!(examIsSecond(d.id,sec,tid,'abs') && examIsSecond(d.id,sec,tid,'soma'))) examSlots.push(d.id+'__'+sec);
         { const p=String(d.date).split('-').map(Number); somaDates[d.id+'__'+sec]=[p[0],p[1],p[2]]; }
@@ -1664,7 +1659,11 @@ function buildTeacherView(t){
           const m=(((config.exams||{}).supervisorAssignments||{})[d.id])||{}, by={};
           examAbsAll(d.id).forEach(r=>{ if(!Number.isInteger(r.st.sector)) return; const sid=String(r.key).split('__').pop(); o.stu[r.st.id]=[ r.st.name, classGrade(r.c), classSection(r.c)||'' ]; o.subj[sid]=r.subj; (by[r.st.sector]=by[r.st.sector]||[]).push(r.st.id+'|'+sid+'|'+(r.term||'')); });
           o.sec[d.id]=Object.keys(m).map(Number).sort((a,b)=>a-b).map(k=>{ const v=m[k], arr=(Array.isArray(v)?v:(v?[v]:[])).filter(Boolean); return arr.length?{ s:k, n:(EXAM_SECTOR_NAMES[k]||('کەرت '+k)), sups:arr.map(t=>({ t, n:tn(t) })), rows:by[k]||[] }:null; }).filter(Boolean);
-        }); }catch(e){ o.err=(o.err||'')+' abs:'+(e&&e.message||e); } }
+        }); }catch(e){ o.err=(o.err||'')+' abs:'+(e&&e.message||e); }
+          /* ڕاپۆرتی نەهاتوو / گزی / مۆڵەت / درەنگ: بۆ تابی ڕاپۆرتی مامۆستای وەکالەتدار */
+          try{ const m2=examAbsMap(); o.exName=(config.exams||{}).name||''; o.year=examAcademicYear(); o.rep=[];
+            ds.forEach(d=>{ examAbsAll(d.id).forEach(r=>{ const x=m2[r.key]; if(!x) return; const base=[r.st.name,classGrade(r.c),classSection(r.c)||'',r.sector||'',r.subj,d.id]; if(x.absent) o.rep.push(base.concat(['absent',''])); if(x.kind) o.rep.push(base.concat([x.kind,x.time||''])); }); });
+          }catch(e){ o.err=(o.err||'')+' rep:'+(e&&e.message||e); } }
         return o;
       };
       let ds=days.slice(), o=build(ds);
@@ -9847,6 +9846,7 @@ const HOME_CARDS = [
   { id:'mytimetable', ico:'🗓️', title:'خشتەی وانەکانم', sub:'خشتەی هەفتانەی خۆت', teacherTop:true },
   { id:'myexamform', ico:'📋', title:'تۆماری نەهاتوو لە تاقیکردنەوە', sub:'غیابی قوتابیانی ئەو کەرتەی چاودێری دەکەیت', tparent:'g_texam' },
   { id:'dlgabs', ico:'✍️', title:'غیاب بە کەرت (بە وەکالەت)', sub:'غیابی کەرتێک وەربگرە و چاودێرەکان واژۆ بکەن', tparent:'g_texam', teacherOnly:true },
+  { id:'dlgrep', ico:'📊', title:'ڕاپۆرتی نەهاتوو و گزی و مۆڵەت', sub:'ناوی نەهاتوو، گزی کردوو، مۆڵەت و درەنگ هاتوو + چاپ', tparent:'g_texam', teacherOnly:true },
   { id:'dlgsoma', ico:'📝', title:'سۆما بە کەرت (بە وەکالەت)', sub:'واژۆی پێدان و وەرگرتنەوەی سۆمای چاودێرەکان', tparent:'g_texam', teacherOnly:true },
   { id:'mynb', ico:'📒', title:'دەفتەری تاقیکردنەوە', sub:'وەرگرتن و تەسلیمکردنەوەی دەفتەری وانەکەت', tparent:'g_texam' },
   { id:'mysoma', ico:'✍️', title:'پێدان و وەرگرتنەوەی سۆما', sub:'واژۆی وەرگرتن و گەڕاندنەوەی سۆما', tparent:'g_texam' },
@@ -9914,6 +9914,7 @@ function teacherCardVisible(c){
   if(c.id==='mysectors') return !!(config.mySectorView&&config.mySectorView.sectors&&config.mySectorView.sectors.length);
   if(c.id==='dlgabs') return !!(config.delegExam && config.delegExam.parts && config.delegExam.parts.abs);
   if(c.id==='dlgsoma') return !!(config.delegExam && config.delegExam.parts && config.delegExam.parts.soma);
+  if(c.id==='dlgrep') return !!(config.delegExam && config.delegExam.parts && config.delegExam.parts.abs && Array.isArray(config.delegExam.rep));
   if(c.id==='g_texam') return true;
   return true;
 }
@@ -10035,6 +10036,7 @@ function showScreen(name){
   else if(name==='ctlpanel'){ document.getElementById('tab-ctlpanel').classList.add('active'); ctlState.tab='ctl'; renderCtlPanel(); ctlPullAll(false); }
   else if(name==='somahand'){ document.getElementById('tab-somahand').classList.add('active'); renderSomaHand(); Promise.all([smaPull(false),examAbsPull(false)]).then(()=>{ if(currentScreen==='somahand') renderSomaHand(); }).catch(()=>{}); }
   else if(name==='myexamform'){ document.getElementById('tab-myexamform').classList.add('active'); renderMyExamForm(); }
+  else if(name==='dlgrep'){ document.getElementById('tab-dlgrep').classList.add('active'); renderDlgRep(); }
   else if(name==='dlgsoma'){ document.getElementById('tab-dlgsoma').classList.add('active'); dsm.loaded=''; renderDlgSoma(); }
   else if(name==='dlgabs'){ document.getElementById('tab-dlgabs').classList.add('active'); asf.loaded=''; renderExamSectForm(); }
   else if(name==='myseating'){ document.getElementById('tab-myseating').classList.add('active'); msState.sector=''; renderMySeating(); }
@@ -10815,7 +10817,10 @@ function examRoundBar(){
     ${r==='2'?`<div style="display:flex;gap:10px;align-items:center;font-weight:700;"><span>وەرزەکانی خولی دووەم:</span><label style="display:inline-flex;gap:4px;align-items:center;cursor:pointer;"><input type="checkbox" ${examTermOn('1')?'checked':''} onchange="examSetTerm('1',this.checked)" style="width:20px;height:20px;">وەرزی یەکەم</label><label style="display:inline-flex;gap:4px;align-items:center;cursor:pointer;"><input type="checkbox" ${examTermOn('2')?'checked':''} onchange="examSetTerm('2',this.checked)" style="width:20px;height:20px;">وەرزی دووەم</label></div><button class="btn btn-primary" onclick="examR2Build()">🔄 هەژمارکردنی ئەوانەی کەوتوون لە نمرەکان</button><span style="font-weight:700;">${n?('خوێندکاری خولی دووەم: '+kd(n)+(when?(' — کاتی هەژمارکردن: '+when):'')):'هێشتا هەژمار نەکراوە. «هەژمارکردن» بکە.'}</span>`:''}</div>
     ${r==='2'?'<p class="section-hint" style="margin:6px 0 0;">خولی دووەم: تەنها ئەو خوێندکارانە ڕیزیان هەیە کە لە خولی یەکەم بە کۆی گشتی دەرنەچوون، و تەنها بۆ ئەو بابەتانەی کەوتوون. لە ڕیزەکە دەنووسرێت وەرزی یەکەم یان دووەم یان هەردووک. پۆلی ١٢ خولی دووەمی نییە. دوای هەر گۆڕینی نمرە دووبارە «هەژمارکردن» بکە.</p>':''}</div>`;
 }
-function examAbsAll(dayId){
+/* کەش بۆ ماوەی چاپ: هەمان ڕۆژ دووبارە حیساب نەکرێتەوە */
+window._eaaMemo=null;
+function examAbsAll(dayId){ const M=window._eaaMemo, k=dayId||'*'; if(M&&M[k]) return M[k]; const r=examAbsAllRaw(dayId); if(M) M[k]=r; return r; }
+function examAbsAllRaw(dayId){
   examAbsSync();
   const sched=(config.exams||{}).sched||{}, year=examAcademicYear();
   const days=examDays().filter(d=>d.date && (!dayId||d.id===dayId)).slice().sort((a,b)=>a.date<b.date?-1:1);
@@ -11128,6 +11133,58 @@ function examRepHtml(){
   <div class="card" style="padding:12px;">${examRepInfoHtml(rows,false)}<div style="overflow-x:auto;">${rows.length?examRepTableHtml(rows,false):'<p class="empty">هیچ قوتابییەک بەم فلتەرانە نییە. سەرەتا لە بەشی ١ یان ٢ نیشانە بکە.</p>'}</div></div>`;
 }
 
+/* ---- ڕاپۆرتی نەهاتوو/گزی/مۆڵەت بۆ مامۆستای وەکالەتدار (لە وێنەی داتای بەڕێوەبەر) ---- */
+const dr = { kind:'absent', day:'', grade:'', subj:'' };
+function drRows(){
+  const de=config.delegExam||{}, dates={}; (de.days||[]).forEach(d=>{ dates[d.id]=d.date; });
+  return (de.rep||[]).filter(x=>x[6]===dr.kind && (!dr.day||x[5]===dr.day) && (!dr.grade||x[1]===dr.grade) && (!dr.subj||x[4]===dr.subj))
+    .map((x,i)=>({ n:i+1, name:x[0], grade:x[1], sec:x[2], sector:x[3], subj:x[4], date:dates[x[5]]||'', time:x[7]||'' }));
+}
+function drSet(k,v){ dr[k]=v; if(k==='grade'||k==='day') dr.subj=''; renderDlgRep(); }
+function drTableHtml(rows,forPrint){
+  const B=forPrint?'1.5px solid #000':'1px solid var(--rule)', E=escapeHtml;
+  const th=`border:${B};padding:6px 4px;text-align:center;font-size:14px;font-weight:800;background:#a6dca8;`, td=`border:${B};padding:5px 5px;text-align:center;font-size:15px;font-weight:700;`;
+  const showT=dr.kind==='cheat'||dr.kind==='late';
+  const head=`<tr>${['ز','ناوی خوێندکار','پۆل','لق','کەرت','بابەت','بەروار'].concat(showT?['کات']:[]).map(h=>`<th style="${th}">${h}</th>`).join('')}</tr>`;
+  const body=rows.map(r=>`<tr style="page-break-inside:avoid;"><td style="${td}">${toKurdishDigits(r.n)}</td><td style="${td}text-align:right;">${E(r.name)}</td><td style="${td}white-space:nowrap;">${E(r.grade)}</td><td style="${td}">${E(r.sec)}</td><td style="${td}white-space:nowrap;">${E(r.sector)}</td><td style="${td}">${E(r.subj)}</td><td style="${td}white-space:nowrap;">${dh(fmtSlash(r.date))}</td>${showT?`<td style="${td}">${r.time?dh(E(r.time)):''}</td>`:''}</tr>`).join('');
+  return `<table style="border-collapse:collapse;width:100%;"><thead style="display:table-header-group;">${head}</thead><tbody>${body}</tbody></table>`;
+}
+function drInfoHtml(rows,forPrint){
+  const de=config.delegExam||{}, E=escapeHtml, day=(de.days||[]).find(d=>d.id===dr.day);
+  const bx=`border:${forPrint?'1.5px solid #000':'1px solid #777'};padding:6px 12px;text-align:center;font-weight:800;font-size:15px;`, lab=`${bx}background:#f3c892;`;
+  const cell=(l,v)=>`<td style="${lab}">${l}</td><td style="${bx}">${v}</td>`;
+  return `<table style="border-collapse:collapse;margin-bottom:10px;"><tr>${cell('تاقیکردنەوە',E(de.exName||''))}${cell('ساڵی خوێندن',dh(E(de.year||'')))}</tr><tr>${cell('ڕۆژ',day?E(examDayName(day.date)):'هەموو')}${cell('بەروار',day?dh(fmtSlash(day.date)):'هەموو')}</tr><tr>${cell('پۆل',E(dr.grade||'هەموو'))}${cell('بابەت',E(dr.subj||'هەموو'))}</tr><tr>${cell('ژمارەی '+EXAM_REP_KINDS[dr.kind],toKurdishDigits(rows.length))}</tr></table>`;
+}
+function renderDlgRep(){
+  const el=document.getElementById('dlgrep-body'); if(!el) return;
+  const de=config.delegExam||{}, all=de.rep||[], E=escapeHtml;
+  if(!Array.isArray(de.rep)){ el.innerHTML='<p class="empty">هێشتا داتای ڕاپۆرت نەنێردراوە. لە بەڕێوەبەر داوا بکە داتا بنێرێتەوە، پاشان «نوێکردنەوەی داتا» دابگرە.</p>'; return; }
+  const days=(de.days||[]).slice().sort((a,b)=>a.date<b.date?-1:1);
+  const grades=Array.from(new Set(all.map(x=>x[1]))).sort((a,b)=>a.localeCompare(b,'ckb'));
+  const subjs=Array.from(new Set(all.filter(x=>(!dr.day||x[5]===dr.day)&&(!dr.grade||x[1]===dr.grade)).map(x=>x[4]))).sort((a,b)=>a.localeCompare(b,'ckb'));
+  const rows=drRows(), pp=document.getElementById('dr-paper')?.value||'A4', po=document.getElementById('dr-ori')?.value||'portrait';
+  const opt=(v,t,cur)=>`<option value="${E(v)}" ${cur===v?'selected':''}>${E(t)}</option>`, fld=(l,i,w)=>`<div class="field" style="min-width:${w}px;"><label class="field-label">${l}</label>${i}</div>`;
+  el.innerHTML=`<div class="card" style="padding:12px;margin-bottom:12px;background:#e8f6e9;"><h3 style="font-size:18px;margin:0 0 8px;">ڕاپۆرتی ناوی ${EXAM_REP_KINDS[dr.kind]}</h3>
+   <div class="row" style="gap:10px;flex-wrap:wrap;align-items:end;">
+    ${fld('کام ڕاپۆرت؟',`<select onchange="drSet('kind',this.value)">${Object.keys(EXAM_REP_KINDS).map(k=>opt(k,EXAM_REP_KINDS[k],dr.kind)).join('')}</select>`,150)}
+    ${fld('ڕۆژ و ڕێکەوت',`<select onchange="drSet('day',this.value)"><option value="">هەموو</option>${days.map(d=>opt(d.id,examDayName(d.date)+' — '+fmtSlash(d.date),dr.day)).join('')}</select>`,200)}
+    ${fld('پۆل',`<select onchange="drSet('grade',this.value)"><option value="">هەموو</option>${grades.map(g=>opt(g,g,dr.grade)).join('')}</select>`,150)}
+    ${fld('بابەت',`<select onchange="drSet('subj',this.value)"><option value="">هەموو</option>${subjs.map(n=>opt(n,n,dr.subj)).join('')}</select>`,140)}
+    ${fld('کاغەز',`<select id="dr-paper"><option value="A4" ${pp==='A4'?'selected':''}>A4</option><option value="A3" ${pp==='A3'?'selected':''}>A3</option></select>`,90)}
+    ${fld('ئاڕاستە',`<select id="dr-ori"><option value="portrait" ${po==='portrait'?'selected':''}>پۆرترەیت</option><option value="landscape" ${po==='landscape'?'selected':''}>لاندسکەیپ</option></select>`,130)}
+    <button class="btn btn-primary" onclick="drPrint()">🖨️ چاپکردن</button><button class="btn btn-ghost" onclick="pdfRun(()=>{ drPrint() })">📄 PDF</button></div>
+   <p class="section-hint" style="margin-top:8px;">ئەم لیستە لە داتای بەڕێوەبەرەوە هاتووە؛ بۆ نوێترین دۆخ «🔄 نوێکردنەوەی داتا» دابگرە.</p></div>
+  <div class="card" style="padding:12px;">${drInfoHtml(rows,false)}<div style="overflow-x:auto;">${rows.length?drTableHtml(rows,false):'<p class="empty">هیچ قوتابییەک بەم فلتەرانە نییە.</p>'}</div></div>`;
+}
+function drPrint(){
+  const rows=drRows(); if(!rows.length){ showAlert('هیچ قوتابییەک بەم فلتەرانە نییە.'); return; }
+  const sc=config.school||{}, paper=document.getElementById('dr-paper')?.value||'A4', ori=document.getElementById('dr-ori')?.value||'portrait';
+  const hdr=`<div style="display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:8px;"><img alt="" src="${LEAVE_LOGO}" style="width:80px;height:80px;"><div style="font-size:23px;font-weight:900;">${escapeHtml(sc.name||'')}</div></div><div style="text-align:center;font-size:21px;font-weight:900;margin-bottom:8px;">ناوی ${EXAM_REP_KINDS[dr.kind]}</div>`;
+  document.getElementById('leave-sheet').innerHTML=`<div dir="rtl" style="font-family:'Vazirmatn',sans-serif;color:#000;">${hdr}${drInfoHtml(rows,true)}${drTableHtml(rows,true)}</div>`;
+  const st=document.createElement('style'); st.id='exam-abs-page-style'; st.textContent='@media print{ @page{size:'+paper+' '+ori+';margin:8mm;} footer.info{display:none!important;} #leave-sheet{display:block!important;} }'; document.head.appendChild(st);
+  const sec=document.getElementById('tab-leaveprint'); sec.classList.add('print-target'); const cleanup=()=>{sec.classList.remove('print-target');const x=document.getElementById('exam-abs-page-style');if(x)x.remove();window.removeEventListener('afterprint',cleanup);}; window.addEventListener('afterprint',cleanup); setTimeout(()=>window.print(),150);
+}
+
 /* ================= پێدان و وەرگرتنەوەی سۆما ================= */
 const SOMA_RECV_MIN = 120; // minutes after receiving before the teacher may sign the return
 let smSlot='', smRec=null, smCtl=null, smLoaded='', smHasSig=false, smHasSig2=false;
@@ -11254,13 +11311,14 @@ function renderMySoma(keep){
 
 /* ---- admin: soma hand-out / return sheet ---- */
 const somaRecs = {}, somaCtl = {}; let smaDay = '', smaPulled = false;
-async function smaPull(manual){
+async function smaPull(manual,auto){
   if(currentRole!=='admin') return;
   if(!(fbDb && fbCollection && fbQuery && fbWhere && fbGetDocs) || !navigator.onLine){ if(manual) notifyOffline('خوێندنەوە نەکرا'); return false; }
   try{
     const snap=await withTimeout(fbGetDocs(fbQuery(fbCollection(fbDb,'attendance'), fbWhere('kind','==','soma'))), 20000);
     Object.keys(somaRecs).forEach(k=>delete somaRecs[k]);
     let n=0; const docs=[]; snap.forEach(d=>docs.push({ id:d.id, data:d.data()||{} }));
+    const sig=docs.map(x=>x.id+(x.data.recvSig?'r':'')+(x.data.returnedAt?'b':'')).join(';'), sigChanged=(smaPull._sig!==sig); smaPull._sig=sig;
     docs.filter(x=>!x.data.forTid).forEach(x=>{ somaRecs[x.id]=x.data; n++; });
     /* تۆماری مامۆستای وەکالەتدار: دەخرێتە سەر تۆماری چاودێرەکە (ئەگەر خۆی/بەڕێوەبەر پێشتر واژۆی کردبێت، ئەوە دەمێنێت) */
     docs.filter(x=>x.data.forTid).forEach(x=>{
@@ -11274,7 +11332,7 @@ async function smaPull(manual){
     Object.keys(somaCtl).forEach(k=>delete somaCtl[k]); sn2.forEach(d=>{ somaCtl[d.id]=d.data(); });
     smaPulled=true;
     if(manual) showAlert(n?('وەرگیرا: '+toKurdishDigits(n)+' تۆمار.'):'هێشتا هیچ چاودێرێک سۆمای وەرنەگرتووە.');
-    if(currentScreen==='somahand') renderSomaHand();
+    if(currentScreen==='somahand' && (!auto || sigChanged)) renderSomaHand();
     return true;
   }catch(e){ console.log('soma pull failed',e); if(manual) notifyOffline('خوێندنەوە نەکرا'+((e&&e.code)?' ['+e.code+']':'')); return false; }
 }
@@ -11336,7 +11394,7 @@ async function teacherRefreshView(which){
       applyLoadedConfig(d.config); applyLoadedSchedules(d.schedules);
       try{ localStorage.setItem('khshtay_tview_'+currentTeacherId, JSON.stringify({ config:d.config, schedules:d.schedules })); }catch(e){}
       dsgReset('soma'); dsgReset('room');
-      if(which==='soma'){ smLoaded = ''; renderMySoma(); } else if(which==='dlg'){ asf.loaded=''; renderExamSectForm(); } else if(which==='dlgsoma'){ dsm.loaded=''; renderDlgSoma(); } else { tefLoaded = ''; renderMyExamForm(); }
+      if(which==='soma'){ smLoaded = ''; renderMySoma(); } else if(which==='dlg'){ asf.loaded=''; renderExamSectForm(); } else if(which==='dlgsoma'){ dsm.loaded=''; renderDlgSoma(); } else if(which==='dlgrep'){ renderDlgRep(); } else { tefLoaded = ''; renderMyExamForm(); }
       ok = true;
     } else showAlert('هیچ داتایەکی نوێ نەدۆزرایەوە.');
   }catch(e){ console.log('refresh view failed', e); showAlert('نەکرا نوێ بکرێتەوە. دووبارە هەوڵ بدەوە.'); }
@@ -11506,7 +11564,8 @@ function smaSheetHtml(day, filled){
 async function smaPrint(filled){
   const days=smaDaysList(); if(!days.length){ showAlert('هیچ ڕۆژێک نییە.'); return; }
   if(filled && !(await smaPull(false)) && !smaPulled){ showAlert('ناتوانرێت تۆمارەکان وەربگیرێن. ئینتەرنێت بپشکنە.'); return; }
-  document.getElementById('leave-sheet').innerHTML = `<style>${SMA_CSS}</style>` + days.map(d=>smaSheetHtml(d,filled)).join('');
+  let _sh=''; window._eaaMemo={}; try{ _sh=days.map(d=>smaSheetHtml(d,filled)).join(''); } finally { window._eaaMemo=null; }
+  document.getElementById('leave-sheet').innerHTML = `<style>${SMA_CSS}</style>` + _sh;
   const st=document.createElement('style'); st.id='sma-page-style';
   st.textContent='@media print{ @page{size:A4 portrait;margin:7mm;} footer.info{display:none!important;} #leave-sheet{display:block!important;} }';
   document.head.appendChild(st);
@@ -11632,31 +11691,38 @@ function smaSheetCard(){
 /* چاپی جوان: پێدان و وەرگرتنەوەی سۆما بەپێی کەرتەکان (هەمان دیزاینی خشتە جوانەکانی تر) */
 function smaPrettyDay(day, filled, land){
   const E=escapeHtml, kd=toKurdishDigits, ex=config.exams||{};
-  const img=(s,t)=>s?`<div><img src="${s}" style="max-height:${land?9:8}mm;max-width:${land?24:15}mm;"><div style="font-size:7pt;font-weight:600;">${dh(smFmtTime(t))}</div></div>`:'';
+  const img=(s,t)=>s?`<div style="text-align:center;"><img src="${s}" style="max-height:${land?9:8}mm;max-width:${land?24:15}mm;"><div style="font-size:7pt;font-weight:600;">${dh(smFmtTime(t))}</div></div>`:'';
+  /* هەر چاودێرێک بەشێکی تایبەتی هەیە و بە هێڵێکی باریک لە چاودێری تر جیا دەکرێتەوە (بۆ واژۆ) */
+  const part=(h,inner,first)=>`<div style="min-height:${h}mm;display:flex;align-items:center;justify-content:center;${first?'':'border-top:.35mm solid #7aa9b2;'}">${inner||'&nbsp;'}</div>`;
+  const stack=(h,arr)=>arr.map((x,i)=>part(h,x,i===0)).join('');
   let tStu=0,tSoma=0,tAbs=0,tPres=0,tSA=0,tSP=0;
   const rows=smaRows(day).map(r=>{
     const lv=smaLive(day.id,r.sec); tStu+=lv.stu; tSoma+=lv.soma;
-    const t=r.recs.length?r.recs:[{name:'',rec:null}];
-    const nm=t.map(x=>x.name?E(examMPrefix(x.name)):'—').join('<br>');
-    if(!filled) return [E(somaSecText(r.sec)),nm,kd(lv.stu),kd(lv.soma),'','','','','','',''];
-    tAbs+=lv.abs; tPres+=lv.pres; tSA+=lv.somaAbs; tSP+=lv.somaPres;
-    const got=t.filter(x=>x.rec), ret=t.filter(x=>x.rec&&x.rec.returnedAt);
-    return [E(somaSecText(r.sec)),nm,kd(lv.stu),got.length?got.map(x=>kd(x.rec.recvCount)).join('<br>'):kd(lv.soma),
-      got.map(x=>img(x.rec.recvSig,x.rec.createdAt)).join(''),
-      kd(lv.pres),kd(lv.abs),kd(lv.somaPres),kd(lv.somaAbs),
-      ret.map(x=>kd(x.rec.retCount)).join('<br>'), ret.map(x=>img(x.rec.retSig,x.rec.returnedAt)).join('')];
+    const t=r.recs.length?r.recs:[{name:'',rec:null}], n=t.length, ph=n>=2?13:15, H=ph*n;
+    const nm=stack(ph,t.map(x=>x.name?E(examMPrefix(x.name)):'—'));
+    let row;
+    if(!filled) row=[E(somaSecText(r.sec)),nm,kd(lv.stu),kd(lv.soma),stack(ph,t.map(()=>'')),'','','','',stack(ph,t.map(()=>'')),stack(ph,t.map(()=>''))];
+    else {
+      tAbs+=lv.abs; tPres+=lv.pres; tSA+=lv.somaAbs; tSP+=lv.somaPres;
+      row=[E(somaSecText(r.sec)),nm,kd(lv.stu),stack(ph,t.map(x=>x.rec?kd(x.rec.recvCount):'')),
+        stack(ph,t.map(x=>x.rec?img(x.rec.recvSig,x.rec.createdAt):'')),
+        kd(lv.pres),kd(lv.abs),kd(lv.somaPres),kd(lv.somaAbs),
+        stack(ph,t.map(x=>(x.rec&&x.rec.returnedAt)?kd(x.rec.retCount):'')), stack(ph,t.map(x=>(x.rec&&x.rec.returnedAt)?img(x.rec.retSig,x.rec.returnedAt):''))];
+    }
+    row.h=H; return row;
   });
   rows.push(['<b>کۆ</b>','',kd(tStu),kd(tSoma),'',filled?kd(tPres):'',filled?kd(tAbs):'',filled?kd(tSP):'',filled?kd(tSA):'','','']);
   const w=land?[6,13,6,7,11,6,6,6,6,7,11]:[6,14,6,7,12,6,6,6,6,7,12];
   const hd=['کەرت','ناوی چاودێر','ژ.خوێندکار','ژ.سۆمای پێدراو','واژۆی پێدان','خوێندکاری هاتوو','خوێندکاری نەهاتوو','سۆمای هاتوو','سۆمای نەهاتوو','ژ.سۆمای گەڕاوە','واژۆی وەرگرتنەوە'];
-  return prettyTablePrint({ ret:true, land:!!land, brk:true, fs:land?9.5:7.5, title:'پێدان و وەرگرتنەوەی سۆما', pills:[['#5aae3f','ڕۆژی '+E(examDayName(day.date))+' — '+dh(fmtSlash(day.date))],['#2a9db0',E(ex.name!=null?ex.name:'')],['#d93a3a','ساڵی خوێندن: '+dh(E(examAcademicYear()))],['#7d6bb8','کۆی خوێندکارانی ئەم ڕۆژە: '+kd(tStu)]],
+  return prettyTablePrint({ ret:true, fit:true, land:!!land, brk:true, fs:land?9.5:7.5, cap:land?158:248, boxH:land?170:260, title:'پێدان و وەرگرتنەوەی سۆما', pills:[['#5aae3f','ڕۆژی '+E(examDayName(day.date))+' — '+dh(fmtSlash(day.date))],['#2a9db0',E(ex.name!=null?ex.name:'')],['#d93a3a','ساڵی خوێندن: '+dh(E(examAcademicYear()))],['#7d6bb8','کۆی خوێندکارانی ئەم ڕۆژە: '+kd(tStu)]],
     cols:hd.map((h,i)=>({h,w:w[i]})), rows });
 }
 async function smaPrettyPrint(filled, oneDay){
   const land=(document.getElementById('sma-ori')||{}).value!=='portrait';
   const days=oneDay?[smaSheetDays()].filter(Boolean):smaDaysList(); if(!days.length){ showAlert('هیچ ڕۆژێک نییە.'); return; }
   if(filled){ await smaPull(false); try{ await examAbsPull(false); }catch(e){} }
-  ltrRawPrint(days.map(d=>smaPrettyDay(d,filled,land)).join(''),10,land?'landscape':'portrait',true);
+  let html=''; window._eaaMemo={}; try{ html=days.map(d=>smaPrettyDay(d,filled,land)).join(''); } finally { window._eaaMemo=null; }
+  ltrRawPrint(html,10,land?'landscape':'portrait',true);
 }
 function renderSomaHand(){
   const el=document.getElementById('somahand-body'); if(!el) return;
@@ -12005,13 +12071,13 @@ function gdInfo(cid){
 function gdEntriesOf(cid){ return Object.keys(gdLogs).map(k=>Object.assign({id:k},gdLogs[k])).filter(x=>x.classId===cid).sort((a,b)=>String(a.date).localeCompare(String(b.date))); }
 /* ---- چاپی خشتە بە دیزاینی جوان (بانەر + چوارچێوە) ---- */
 function prettyTablePrint(o){
-  const E=escapeHtml, L={ dir:'rtl', al:'right' }, land=!!o.land, W=land?262:176, CAP=land?171:262, MORE=7, fsT=o.fs||12.5, fsH=Math.min(12,fsT+0.5);
+  const E=escapeHtml, L={ dir:'rtl', al:'right' }, land=!!o.land, W=land?262:176, CAP=o.cap||(land?171:262), MORE=7, fsT=o.fs||12.5, fsH=Math.min(12,fsT+0.5);
   const pill=(bg,t)=>`<span style="display:inline-block;background:${bg};color:#fff;font-weight:800;font-size:13px;padding:4px 14px;border-radius:18px;white-space:nowrap;box-shadow:0 1px 0 rgba(0,0,0,.18);">${t}</span>`;
   const cg=`<colgroup>${o.cols.map(c=>`<col style="width:${c.w}%;">`).join('')}</colgroup>`;
   const tb=inner=>`<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:${fsT}pt;">${cg}${inner}</table>`;
   const th='padding:5px 6px;border:1.2px solid #1f7f90;background:#2a9db0;color:#fff;font-weight:800;text-align:center;font-size:'+fsH+'pt;';
   const thead=`<thead><tr>${o.cols.map(c=>`<th style="${th}">${c.h}</th>`).join('')}</tr></thead>`;
-  const rowH=(r,i)=>`<tr style="background:${i%2?'#eef7f9':'#fff'};">${r.map((c,j)=>`<td style="padding:4px 7px;border:1.2px solid #7aa9b2;font-weight:${j===0?'800':'700'};text-align:${o.cols[j].al||'center'};vertical-align:middle;">${c}</td>`).join('')}</tr>`;
+  const rowH=(r,i)=>`<tr style="background:${i%2?'#eef7f9':'#fff'};${r.h?'height:'+r.h+'mm;':''}">${r.map((c,j)=>`<td style="padding:4px 7px;border:1.2px solid #7aa9b2;font-weight:${j===0?'800':'700'};text-align:${o.cols[j].al||'center'};vertical-align:middle;">${c}</td>`).join('')}</tr>`;
   const rows=o.rows.length?o.rows:[o.cols.map(()=>'&nbsp;')];
   const head=`${exqBannerHtml()}<div style="height:3.5mm;"></div><div style="display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:3mm;">${pill('#f08a24',E(o.title))}${(o.pills||[]).map(x=>pill(x[0],x[1])).join('')}</div><div style="border-top:1.4px solid #3b3f46;margin-bottom:2mm;"></div>${o.pre||''}`;
   const sign=!(o.sign&&o.sign.length)?'<div style="margin-top:auto;"></div>':`<div style="margin-top:auto;padding-top:8mm;display:flex;justify-content:space-between;gap:10px;font-weight:800;text-align:center;font-size:12pt;">${(o.sign||[]).map(x=>`<div style="min-width:46mm;"><div style="color:#d93a3a;">${E(x[0])}</div><div style="margin-top:1mm;">${E(x[1]||'')}</div><div style="margin-top:7mm;border-top:1.4px dotted #3b3f46;"></div></div>`).join('')}</div>`;
@@ -12021,12 +12087,25 @@ function prettyTablePrint(o){
   rows.forEach((r,i)=>{ if(cur.length && used+rh[i]>avail){ pages.push(cur); cur=[]; used=0; avail=CAP-MORE-tH; } cur.push(i); used+=rh[i]; });
   pages.push(cur);
   if(used+sH+3>avail+MORE-3 && used+sH+3>avail) pages.push([]);
-  const html=pages.map((idx,pi)=>{
-    const last=pi===pages.length-1;
+  const mk=pgs=>pgs.map((idx,pi)=>{
+    const last=pi===pgs.length-1;
     const body=idx.length?tb(thead+`<tbody>${idx.map(i=>rowH(rows[i],i)).join('')}</tbody>`):'';
     const foot=last?sign:`<div style="margin-top:auto;text-align:center;font-size:8.5pt;font-weight:600;">ماویەتی ←</div>`;
-    return exqPrettyBox(L,(pi===0?head:'')+body+foot,land?183:274,!last||!!o.brk);
+    return exqPrettyBox(L,(pi===0?head:'')+body+foot,o.boxH||(land?183:274),!last||!!o.brk);
   }).join('');
+  /* o.fit: لاپەڕەکان بە ئەندازەی ڕاستەقینە (نەک مەزەندە) دەپشکنرێن؛ ئەگەر ڕیزێک نەچووە ناو سندوقەکە دەچێتە لاپەڕەی دواتر */
+  if(o.fit){
+    const real=(land?297:210)-20; let guard=0;
+    while(guard++<400){
+      const host=document.createElement('div'); host.style.cssText='position:fixed;left:-30000px;top:0;width:'+real+'mm;'; host.innerHTML=mk(pages); document.body.appendChild(host);
+      let bad=-1; const bxs=Array.from(host.children);
+      for(let i=0;i<bxs.length;i++){ const inn=bxs[i].firstElementChild; if(inn && inn.scrollHeight>inn.clientHeight+2){ bad=i; break; } }
+      host.remove(); if(bad<0) break;
+      const pg=pages[bad]; if(pg.length<=1) break;
+      const mv=pg.pop(); if(pages[bad+1]) pages[bad+1].unshift(mv); else pages.push([mv]);
+    }
+  }
+  const html=mk(pages);
   if(o.ret) return html;
   ltrRawPrint(html,10,land?'landscape':'portrait',true);
 }
@@ -15094,7 +15173,7 @@ async function examLockToggle(dayId){
 }
 /* admin: pull what the teachers submitted */
 const examSigMap = {}; let examSigTried = false;
-async function examAbsPull(manual){
+async function examAbsPull(manual,auto){
   if(currentRole!=='admin') return;
   if(!(fbDb && fbCollection && fbQuery && fbWhere && fbGetDocs) || !navigator.onLine){ if(manual) notifyOffline('خوێندنەوە نەکرا'); return; }
   try{
@@ -15103,8 +15182,8 @@ async function examAbsPull(manual){
     try{ await rsCtlSync(); }catch(e){}
     const m=examAbsMap(); let n=0, ch=0;
     const present={};
-    const agg={}, grp={};
-    snap.forEach(d=>{ const dd=d.data()||{}; examLockInfo[d.id]=(dd.locked===true); const e=dd.entries||{}, sentAt=Number(dd.sentAt)||0, g=dd.dayId+'__'+dd.sector, tid0=(Array.isArray(dd.forSups)&&dd.forSups.length)?dd.forSups[0]:(dd.teacherId||dd.ownerTid||'');
+    const agg={}, grp={}; let sig='';
+    snap.forEach(d=>{ const dd=d.data()||{}; sig+=d.id+':'+(Number(dd.sentAt)||0)+(dd.locked?'L':'')+(dd.roomSig?'S':'')+';'; examLockInfo[d.id]=(dd.locked===true); const e=dd.entries||{}, sentAt=Number(dd.sentAt)||0, g=dd.dayId+'__'+dd.sector, tid0=(Array.isArray(dd.forSups)&&dd.forSups.length)?dd.forSups[0]:(dd.teacherId||dd.ownerTid||'');
       if(dd.roomSig && tid0) examSigMap[g+'__'+tid0]=dd.roomSig; if(dd.roomSig2 && dd.sec2Tid) examSigMap[g+'__'+dd.sec2Tid]=dd.roomSig2;
       if(dd.sigs && typeof dd.sigs==='object') Object.keys(dd.sigs).forEach(t=>{ if(dd.sigs[t]) examSigMap[g+'__'+t]=dd.sigs[t]; });
       if(sentAt) (grp[g]=grp[g]||[]).push({ tid:tid0, e, sentAt });
@@ -15125,10 +15204,22 @@ async function examAbsPull(manual){
     if(ch){ scheduleSave(); }
     try{ smaEnrichDeleg(); }catch(e){}
     if(manual) showAlert(n?('تۆماری چاودێران وەرگیرا: '+toKurdishDigits(n)+' ڕیز.'):'هێشتا چاودێرەکان هیچیان نەناردووە.');
+    const changed=(examAbsPull._sig!==sig); examAbsPull._sig=sig;
+    if(auto && !changed && !ch) return;
     if(currentScreen==='examabsence') renderExamAbsence(); if(currentScreen==='examabslist') renderExamAbsList();
     if(currentScreen==='examreports' && typeof somaState!=='undefined' && (somaState.view==='leaverec'||somaState.view==='cheatrec')) renderExamReports();
   }catch(e){ console.log('pull failed',e); if(manual) notifyOffline('خوێندنەوە نەکرا'+((e&&e.code)?' ['+e.code+']':'')); }
 }
+/* نوێکردنەوەی خۆکار بۆ بەڕێوەبەر: هەر ٢٠ چرکە، تەنها ئەگەر لاپەڕەکە دیار بێت و بەڕێوەبەر شتێک نەنووسێت؛ دووبارە شاشە ناکێشێتەوە مەگەر شتێک گۆڕا بێت */
+if(!window._examAutoTimer){ window._examAutoTimer=setInterval(()=>{
+  try{
+    if(currentRole!=='admin' || document.hidden || !navigator.onLine) return;
+    const a=document.activeElement; if(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
+    const sc=currentScreen;
+    if(sc==='examabsence'||sc==='examabslist') examAbsPull(false,true);
+    else if(sc==='somahand') Promise.all([smaPull(false,true),examAbsPull(false,true)]).catch(()=>{});
+  }catch(e){}
+},20000); }
 function examAbsWhyEmpty(){
   const days=examDays().filter(d=>d.date), sched=(config.exams||{}).sched||{};
   let why;
@@ -15484,7 +15575,7 @@ function renderExamAbsList(){
   eaLRefresh();
 }
 /* ===== بەڕێوەبەر: غیابی کەرتێک وەک چاودێر وەردەگرێت و چاودێر(ان) لەسەر هەمان ئامێر واژۆ دەکەن ===== */
-const asf = { dayId:'', sector:'', loaded:'', entries:{}, sigs:['',''], locked:false, exist:{}, busy:false, unread:false };
+const asf = { dayId:'', sector:'', loaded:'', entries:{}, sigs:['',''], locked:false, exist:{}, busy:false, unread:false, sent:{}, statDay:'' };
 function asfIsDeleg(){ return currentRole==='teacher'; }
 function asfEl(){ return document.getElementById(asfIsDeleg()?'dlgabs-body':'examsectform-body'); }
 function asfDays(){ if(asfIsDeleg()) return ((config.delegExam||{}).days||[]).filter(d=>d.date).slice().sort((a,b)=>a.date<b.date?-1:1); return examDays().filter(d=>d.date).slice().sort((a,b)=>a.date<b.date?-1:1); }
@@ -15508,11 +15599,13 @@ async function asfLoad(){
   const sups=asfSupervisors(asf.dayId,asf.sector), ids=sups.map(s=>({ tid:s.tid, id:'examabs__'+asf.dayId+'__'+asf.sector+'__'+s.tid }));
   if(asfIsDeleg()) ids.push({ tid:'__me', id:'examabs__'+asf.dayId+'__'+asf.sector+'__'+currentTeacherId });
   try{
-    for(const x of ids){
-      const rec=await asfReadDoc(x.id); if(rec===undefined){ if(x.tid!=='__me') asf.unread=true; continue; } if(!rec) continue;
+    const recs=await Promise.all(ids.map(x=>asfReadDoc(x.id)));
+    ids.forEach((x,ix)=>{
+      const rec=recs[ix]; if(rec===undefined){ if(x.tid!=='__me') asf.unread=true; return; } if(!rec) return;
       asf.exist[x.tid]=rec; if(rec.locked) asf.locked=true;
       Object.keys(rec.entries||{}).forEach(k=>{ const e=rec.entries[k]; if(!asf.entries[k] || (e&&e.absent)) asf.entries[k]=JSON.parse(JSON.stringify(e)); });
-    }
+    });
+    if(asf.locked) asf.sent[key]=true;
     sups.forEach((s,i)=>{
       const r=asf.exist[s.tid], me=asf.exist['__me'];
       if(r&&r.roomSig) asf.sigs[i]=r.roomSig; else if(me&&me.sigs&&me.sigs[s.tid]) asf.sigs[i]=me.sigs[s.tid]; else { const o=sups.map(x=>asf.exist[x.tid]).find(x=>x&&x.sec2Tid===s.tid&&x.roomSig2); if(o) asf.sigs[i]=o.roomSig2; }
@@ -15520,6 +15613,17 @@ async function asfLoad(){
   }catch(e){ console.log('asf load failed',e); }
   if(asf.loaded!==key) return;
   renderExamSectForm(true);
+}
+/* دۆخی هەموو کەرتەکانی ڕۆژێک (نێردراو ✅) بە یەکجار و بە شێوەی هاوکات دەخوێنرێتەوە */
+async function asfStatusLoad(dayId){
+  if(!dayId || asf.statDay===dayId || !(fbDb&&fbGetDoc&&fbDoc) || !navigator.onLine) return;
+  asf.statDay=dayId; const secs=asfSecs(dayId), jobs=[];
+  secs.forEach(x=>{ const tids=x.sups.map(y=>y.tid); if(asfIsDeleg()) tids.push(currentTeacherId); tids.forEach(t=>jobs.push({ s:x.s, id:'examabs__'+dayId+'__'+x.s+'__'+t })); });
+  try{
+    const res=await Promise.all(jobs.map(j=>asfReadDoc(j.id)));
+    res.forEach((r,i)=>{ if(r && (r.locked||r.sentAt)) asf.sent[dayId+'__'+jobs[i].s]=true; });
+    if(asf.dayId===dayId){ const sel=document.getElementById('asf-sec-sel'); if(sel){ Array.from(sel.options).forEach(o=>{ if(o.value==='') return; const t=o.textContent.replace(/^✅ /,''); o.textContent=(asf.sent[dayId+'__'+o.value]?'✅ ':'')+t; }); } }
+  }catch(e){ asf.statDay=''; }
 }
 function asfClean(key){ const r=asf.entries[key]; if(r && !r.absent && !r.present && !r.kind && !r.time) delete asf.entries[key]; }
 function asfMark(key,v){ const r=asf.entries[key]=asf.entries[key]||{}, cur=r.absent?'a':(r.present?'p':''); delete r.absent; delete r.present; const nv=cur===v?'':v; if(nv==='a') r.absent=true; else if(nv==='p') r.present=true; asfClean(key); renderExamSectForm(true); }
@@ -15554,9 +15658,10 @@ async function asfSave(){
       const id='examabs__'+asf.dayId+'__'+asf.sector+'__'+currentTeacherId, rec={ kind:'examabs', ownerTid:currentTeacherId, teacherId:currentTeacherId, dayId:asf.dayId, sector:asf.sector, date:day.date, locked:true, sentAt:Date.now(), byDeleg:true, forSups:sups.map(s=>s.tid), sigs, entries:ent };
       const old=asf.exist['__me']; rec.createdAt=(old && old.createdAt) ? old.createdAt : fbServerTimestamp();
       await withTimeout(fbSetDoc(fbDoc(fbDb,'attendance',id),rec),20000);
-      asf.busy=false; asf.loaded='';
+      /* لە هەمان کەرت دەمێنێتەوە: دووبارە لە Firebase ناخوێنرێتەوە؛ دۆخی «نێردراو» دەستبەجێ دەردەکەوێت */
+      asf.busy=false; asf.locked=true; asf.sent[asf.dayId+'__'+asf.sector]=true; asf.exist['__me']=Object.assign({},rec,{createdAt:(old&&old.createdAt)||null});
       showAlert('غیابی ئەم کەرتە نێردرا بۆ بەڕێوەبەر و بە واژۆی '+sups.map(x=>examMPrefix(x.name)).join(' و ')+' تۆمار کرا.');
-      renderExamSectForm(); return;
+      renderExamSectForm(true); return;
     }
     for(let i=0;i<sups.length;i++){
       const s=sups[i], id='examabs__'+asf.dayId+'__'+asf.sector+'__'+s.tid;
@@ -15579,8 +15684,9 @@ function renderExamSectForm(keep){
   const secs=asfSecs(asf.dayId);
   const head=`<div class="card" style="padding:12px;margin-bottom:12px;"><p class="section-hint" style="margin:0 0 8px;">ڕۆژ و کەرتێک هەڵبژێرە، وەک چاودێر غیاب وەربگرە، پاشان چاودێر (یان هەردوو چاودێر) لەسەر هەمان ئامێر واژۆ دەکەن و «ناردن» دەکەیت.${asfIsDeleg()?' ئەنجامەکە خۆکارانە دەچێت بۆ بەڕێوەبەر.':' ئەنجامەکە لە «تۆماری نەهاتوو» و ڕاپۆرتەکان و واژۆی ڕاپۆرتەکان وەک ئەوەی چاودێر خۆی ناردبێتی دەردەکەوێت.'}</p>
     <div class="row" style="gap:10px;flex-wrap:wrap;align-items:end;"><div class="field" style="min-width:220px;"><label class="field-label">ڕۆژ</label><select onchange="asfSetDay(this.value)">${days.map(d=>`<option value="${d.id}" ${d.id===asf.dayId?'selected':''}>${E(examDayName(d.date))} ${dh(fmtSlash(d.date))}</option>`).join('')}</select></div>
-    <div class="field" style="min-width:260px;"><label class="field-label">کەرت</label><select onchange="asfSetSector(this.value)"><option value="">هەڵبژێرە...</option>${secs.map(x=>`<option value="${x.s}" ${asf.sector===x.s?'selected':''}>${E(x.n)} — ${E(x.sups.map(y=>examMPrefix(y.name)).join(' و '))}</option>`).join('')}</select></div></div>
+    <div class="field" style="min-width:260px;"><label class="field-label">کەرت</label><select id="asf-sec-sel" onchange="asfSetSector(this.value)"><option value="">هەڵبژێرە...</option>${secs.map(x=>`<option value="${x.s}" ${asf.sector===x.s?'selected':''}>${asf.sent[asf.dayId+'__'+x.s]?'✅ ':''}${E(x.n)} — ${E(x.sups.map(y=>examMPrefix(y.name)).join(' و '))}</option>`).join('')}</select></div></div>
     ${secs.length?'':'<div class="notice warn" style="margin-top:8px;">بۆ ئەم ڕۆژە هیچ چاودێرێک دیاری نەکراوە.</div>'}</div>`;
+  asfStatusLoad(asf.dayId);
   if(asf.sector===''||!secs.some(x=>x.s===asf.sector)){ asf.sector=''; el.innerHTML=head; return; }
   const key=asf.dayId+'__'+asf.sector;
   if(asf.loaded!==key){ el.innerHTML=head+'<p class="empty">چاوەڕێ بکە...</p>'; asfLoad(); return; }
@@ -15620,11 +15726,11 @@ function dsmSetDay(v){ dsm.dayId=v; dsm.loaded=''; renderDlgSoma(); }
 async function dsmLoad(){
   const key=dsm.dayId; dsm.loaded=key; dsm.recs={};
   const items=[]; dsmSecs(dsm.dayId).forEach(x=>(x.sups||[]).forEach(s=>items.push({ sec:x.s, tid:s.t })));
-  for(const it of items){
-    const own=await asfReadDoc(dsmId(dsm.dayId,it.sec,it.tid)), can=await asfReadDoc('soma__'+dsm.dayId+'__'+it.sec+'__'+it.tid), o=own||{}, c=can||{};
+  const got=await Promise.all(items.map(async it=>({ it, own:await asfReadDoc(dsmId(dsm.dayId,it.sec,it.tid)), can:await asfReadDoc('soma__'+dsm.dayId+'__'+it.sec+'__'+it.tid) })));
+  got.forEach(g=>{ const it=g.it, own=g.own, can=g.can, o=own||{}, c=can||{};
     const give=c.recvSig?{ n:c.recvCount, sig:c.recvSig }:(o.recvSig?{ n:o.recvCount, sig:o.recvSig }:null), ret=c.returnedAt?{ n:c.retCount, sig:c.retSig }:(o.returnedAt?{ n:o.retCount, sig:o.retSig }:null);
     dsm.recs[it.sec+'__'+it.tid]={ own:own||null, give, ret };
-  }
+  });
   if(dsm.loaded!==key) return;
   renderDlgSoma(true);
 }
@@ -15643,6 +15749,13 @@ function renderDlgSoma(keep){
       <td style="${td}">${r.give?`✅ ${kd(r.give.n)} سۆما<br>`:''}<button class="btn ${r.give?'btn-ghost':'btn-primary'} btn-sm" onclick="dsmOpen('${x.s}','${s.t}','give')">${r.give?'گۆڕینی واژۆ':'✍️ واژۆی پێدان'}</button></td>
       <td style="${td}">${r.ret?`✅ ${kd(r.ret.n)} سۆما<br>`:''}<button class="btn ${r.ret?'btn-ghost':'btn-primary'} btn-sm" ${r.give?'':'disabled'} onclick="dsmOpen('${x.s}','${s.t}','ret')">${r.ret?'گۆڕینی واژۆ':'✍️ واژۆی وەرگرتنەوە'}</button></td></tr>`; }).join('')).join('');
   el.innerHTML=head+`<div class="card" style="padding:12px;"><div style="overflow-x:auto;">${secs.length?`<table style="border-collapse:collapse;width:100%;min-width:520px;"><thead><tr><th style="${th}">کەرت</th><th style="${th}">خوێندکار</th><th style="${th}">چاودێر</th><th style="${th}">پێدانی سۆما</th><th style="${th}">وەرگرتنەوەی سۆما</th></tr></thead><tbody>${rows}</tbody></table>`:'<p class="empty">بۆ ئەم ڕۆژە هیچ کەرتێک چاودێری بۆ دیاری نەکراوە.</p>'}</div></div>`;
+}
+async function dsmReloadOne(dayId,sec,tid){
+  try{ const own=await asfReadDoc(dsmId(dayId,sec,tid)), can=await asfReadDoc('soma__'+dayId+'__'+sec+'__'+tid), o=own||{}, c=can||{};
+    const give=c.recvSig?{ n:c.recvCount, sig:c.recvSig }:(o.recvSig?{ n:o.recvCount, sig:o.recvSig }:null), ret=c.returnedAt?{ n:c.retCount, sig:c.retSig }:(o.returnedAt?{ n:o.retCount, sig:o.retSig }:null);
+    if(own===undefined && can===undefined) return;
+    if(dsm.dayId===dayId){ dsm.recs[sec+'__'+tid]={ own:own||null, give:give||(dsm.recs[sec+'__'+tid]||{}).give||null, ret:ret||(dsm.recs[sec+'__'+tid]||{}).ret||null }; renderDlgSoma(true); }
+  }catch(e){}
 }
 function dsmCloseModal(){ const b=document.getElementById('dsm-modal'); if(b) b.remove(); dsm.cur=null; dsm.sig=''; }
 function dsmOpen(sec,tid,mode){
@@ -15676,7 +15789,10 @@ async function dsmSave(){
   const rec=Object.assign({}, r.own||{}, { kind:'soma', ownerTid:currentTeacherId, teacherId:currentTeacherId, forTid:c.tid, dayId:c.dayId, sector:c.sec, date:day.date||'', byDeleg:true });
   if(!(r.own && r.own.createdAt)) rec.createdAt=ts;
   if(c.mode==='give'){ rec.recvCount=Number(n); rec.recvSig=dsm.sig; } else { rec.retCount=Number(n); rec.retSig=dsm.sig; if(!(r.own && r.own.returnedAt)) rec.returnedAt=ts; }
-  try{ await withTimeout(fbSetDoc(fbDoc(fbDb,'attendance',dsmId(c.dayId,c.sec,c.tid)),rec),15000); dsmCloseModal(); dsm.loaded=''; showAlert('واژۆ تۆمار کرا و نێردرا بۆ بەڕێوەبەر.'); renderDlgSoma(); }
+  try{ await withTimeout(fbSetDoc(fbDoc(fbDb,'attendance',dsmId(c.dayId,c.sec,c.tid)),rec),15000); dsmCloseModal();
+    /* لە هەمان ڕۆژ دەمێنێتەوە: تەنها ئەم یەک ڕیزە نوێ دەکرێتەوە، نەک هەموو لیستەکە */
+    const nr=dsm.recs[key]=Object.assign({ own:null, give:null, ret:null }, dsm.recs[key]||{}); if(c.mode==='give') nr.give={ n:Number(n), sig:dsm.sig }; else nr.ret={ n:Number(n), sig:dsm.sig };
+    showAlert('واژۆ تۆمار کرا و نێردرا بۆ بەڕێوەبەر.'); renderDlgSoma(true); dsmReloadOne(c.dayId,c.sec,c.tid); }
   catch(e){ console.log('dsm save failed',e); showAlert(e&&e.code==='permission-denied'?'ڕێگە پێنەدراوە. ڕێساکانی Firebase پێویستیان بە نوێکردنەوەیە.':'نەنێردرا. ئینتەرنێت بپشکنە و دووبارە هەوڵ بدەرەوە.'); }
 }
 /* ===== بەڕێوەبەر: مامۆستایەک هەڵدەبژێرێت و بەشەکانی تاقیکردنەوەی بۆ تیک دەدات ===== */
@@ -22476,10 +22592,14 @@ function ncSheetHtml(e){
 }
 
 function ncSetC(k,v){ config.ncCov=Object.assign(scvCfg('ncCov'),{[k]:v}); scheduleSave(); renderExamReports(); }
-function ncResetC(){ config.ncCov={}; scheduleSave(); renderExamReports(); }
+function ncResetC(){ config.ncCov={ byGrade:Object.assign({}, (config.ncCov&&config.ncCov.byGrade)||{}) }; scheduleSave(); renderExamReports(); }
+/* ڕەنگی چاپی جوان بەپێی پۆل: ئەگەر بۆ پۆلێک دیاری کرابێت ئەوە بەکاردێت، نەک ڕەنگی گشتی */
+function ncCovFor(g){ const b=scvCfg('ncCov'), o=(b.byGrade&&b.byGrade[g])||{}; return Object.assign({},b,o); }
+function ncSetGC(i,k,v){ const g=examGradeNames()[i]; if(g==null) return; const c=scvCfg('ncCov'); c.byGrade=Object.assign({},c.byGrade||{}); c.byGrade[g]=Object.assign({},c.byGrade[g]||{},{[k]:v}); config.ncCov=c; scheduleSave(); renderExamReports(); }
+function ncResetGC(i){ const g=examGradeNames()[i]; if(g==null) return; const c=scvCfg('ncCov'); c.byGrade=Object.assign({},c.byGrade||{}); delete c.byGrade[g]; config.ncCov=c; scheduleSave(); renderExamReports(); }
 /* چاپی جوانی دەموچاوی دەفتەر: سەرپەڕەی سێ لۆگۆ؛ ناوی خوێندنگە تەنها لە سەرەوە؛ هەر پۆل/بابەتێک یەک وەرەقە (ئەگەر نەهاتوو لە ١٥ زیاتر بوو بۆ وەرەقەی دووەم) */
 function ncPrettyHtml(e){
-  const c=scvCfg('ncCov'), E=escapeHtml, kd=toKurdishDigits, sc=config.school||{}, ex=config.exams||{};
+  const c=ncCovFor(e.grade), E=escapeHtml, kd=toKurdishDigits, sc=config.school||{}, ex=config.exams||{};
   const GOLD=c.cDesign, GRN=c.cTitle, RED=c.cRed, INK=c.cInk, P=c.cPaper, BD=`border:.3mm solid ${INK};`;
   const bg=`radial-gradient(circle at 50% 30%, ${recShade(P,.6)}, ${recShade(P,.05)})`;
   const school=sc.name||'خوێندنگە', nameEn=sc.nameEn||'', gen=sc.letterGen||'بەڕێوەبەرایەتی گشتی پەروەردەی سلێمانی';
@@ -22538,6 +22658,7 @@ function renderNoteCover(el){
     </div>
     <div class="row" style="gap:10px;flex-wrap:wrap;align-items:end;margin-top:10px;"><b>ڕەنگەکانی چاپی جوان:</b>${[['cPaper','کاغەز'],['cInk','نووسین'],['cTitle','سەوز'],['cRed','سوور'],['cDesign','زێڕین']].map(([k,l])=>`<div class="field" style="min-width:90px;"><label class="field-label">${l}</label><input type="color" value="${scvCfg('ncCov')[k]}" style="width:100%;height:38px;padding:2px;" onchange="ncSetC('${k}',this.value)"></div>`).join('')}<button type="button" class="btn btn-ghost btn-sm" onclick="ncResetC()">↩ ڕەنگی سەرەتا</button></div>
     <details style="margin-top:10px;"><summary style="cursor:pointer;font-weight:700;">🎨 ڕەنگی هەر پۆلێک (چاپی ئاسایی)</summary><div style="margin-top:8px;"><p class="section-hint" style="margin-bottom:8px;">«هەموو وەرەقەکە» = یەک ڕەنگ بۆ هەموو لاپەڕەکە و هەموو خانەکان؛ یەک جار دیاری بکە، بۆ هەموو ڕۆژەکان هەر ئەمە بێت تا خۆت بیگۆڕیت. سێ ڕەنگەکانی تر بۆ ئەوەن کە دواتر تەنها خانەیەکیان بگۆڕیت.</p>${grades.map(g=>{ const k=ncColors(g); const inp=(x,t)=>`<label style="display:inline-flex;align-items:center;gap:4px;margin:0 6px;font-size:14px;"><input type="color" value="${k[x]}" onchange="ncSetColor('${E(g).replace(/'/g,'')}','${x}',this.value)">${t}</label>`; const allInp=`<label style="display:inline-flex;align-items:center;gap:4px;margin:0 6px;font-size:14px;font-weight:900;"><input type="color" value="${k.bg}" onchange="ncSetAllColor('${E(g).replace(/'/g,'')}',this.value)">هەموو وەرەقەکە</label>`; return `<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;"><b style="min-width:110px;">${E(g)}</b>${allInp}${inp('a','ناونیشان')}${inp('b','ژمارەکان')}${inp('c','بەشی وردبین')}<button type="button" class="btn btn-ghost btn-sm" onclick="ncResetColor('${E(g).replace(/'/g,'')}')">بنەڕەت</button></div>`; }).join('')}</div></details></div>
+    <details style="margin-top:10px;"><summary style="cursor:pointer;font-weight:700;">🎨 ڕەنگی هەر پۆلێک (چاپی جوان)</summary><div style="margin-top:8px;"><p class="section-hint" style="margin-bottom:8px;">ئەگەر ڕەنگێک بۆ پۆلێک دیاری بکەیت، چاپی جوانی ئەو پۆلە ئەو ڕەنگەی دەبێت؛ پۆلەکانی تر هەر ڕەنگی گشتی (سەرەوە) بەکاردەهێنن. «↩ گشتی» ڕەنگەکانی ئەو پۆلە دەگەڕێنێتەوە بۆ ڕەنگی گشتی.</p>${grades.map((g,i)=>{ const k=ncCovFor(g), has=!!((scvCfg('ncCov').byGrade||{})[g]); const inp=(x,t)=>`<label style="display:inline-flex;align-items:center;gap:4px;margin:0 6px;font-size:14px;"><input type="color" value="${k[x]}" onchange="ncSetGC(${i},'${x}',this.value)">${t}</label>`; return `<div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:6px 0;border-bottom:1px solid var(--rule);"><b style="min-width:130px;${has?'color:#7a4fb5;':''}">${E(g)}${has?' ●':''}</b>${[['cPaper','کاغەز'],['cInk','نووسین'],['cTitle','سەوز'],['cRed','سوور'],['cDesign','زێڕین']].map(([x,t])=>inp(x,t)).join('')}<button type="button" class="btn btn-ghost btn-sm" onclick="ncResetGC(${i})" ${has?'':'disabled'}>↩ گشتی</button></div>`; }).join('')}</div></details>
     <div id="nc-preview" class="no-print"></div>`;
   const pv=document.getElementById('nc-preview'); if(!pv) return;
   if(!L.length){ pv.innerHTML='<p class="empty">هیچ وانەیەک لە «خشتەی تاقیکردنەوەکان» دیاری نەکراوە.</p>'; return; }
